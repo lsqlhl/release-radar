@@ -204,7 +204,10 @@ class WeComApp:
             "touser": self.touser,
             "agentid": int(self.agent_id),
             **body,
+            # 重复消息检查：窗口设为 60 秒（默认 1800 秒会把内容碰巧相同的
+            # 相邻两次汇总静默吞掉，接口仍返回成功）
             "enable_duplicate_check": 1,
+            "duplicate_check_interval": 60,
         }
         async with httpx.AsyncClient(timeout=15) as c:
             r = await c.post(f"{self.BASE}/message/send?access_token={token}", json=payload)
