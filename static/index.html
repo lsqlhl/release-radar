@@ -1,0 +1,666 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>release-radar · GitHub 发布监控</title>
+<style>
+:root { --bg:#0f1115; --card:#171a21; --line:#262b36; --txt:#e6e9ef; --sub:#8b93a5; --acc:#4f8cff; --ok:#3fb96f; --bad:#e5484d; }
+* { box-sizing:border-box; margin:0; padding:0; }
+body { background:var(--bg); color:var(--txt); font:14px/1.6 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif; }
+.wrap { max-width:1080px; margin:0 auto; padding:20px 16px 60px; }
+h1 { font-size:20px; margin-bottom:4px; }
+.sub { color:var(--sub); font-size:12px; margin-bottom:16px; }
+.chips { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:16px; }
+.chip { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:6px 12px; font-size:12px; color:var(--sub); }
+.chip b { color:var(--txt); font-weight:600; }
+.tabs { display:flex; gap:8px; border-bottom:1px solid var(--line); margin-bottom:16px; }
+.tab { padding:8px 16px; cursor:pointer; color:var(--sub); border-bottom:2px solid transparent; }
+.tab.active { color:var(--txt); border-color:var(--acc); }
+.card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; margin-bottom:14px; }
+.card.inner { background:#12151b; margin-bottom:10px; }
+.toolbar { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; align-items:center; }
+input, select { background:#0c0e12; border:1px solid var(--line); color:var(--txt); border-radius:8px; padding:7px 10px; font-size:13px; outline:none; }
+input:focus { border-color:var(--acc); }
+button { background:var(--acc); color:#fff; border:0; border-radius:8px; padding:7px 14px; font-size:13px; cursor:pointer; }
+button.ghost { background:transparent; border:1px solid var(--line); color:var(--txt); }
+button.mini { padding:3px 10px; font-size:12px; }
+table { width:100%; border-collapse:collapse; font-size:13px; }
+th { text-align:left; color:var(--sub); font-weight:500; padding:6px 8px; border-bottom:1px solid var(--line); }
+td { padding:7px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+tr:last-child td { border-bottom:0; }
+a { color:var(--acc); text-decoration:none; }
+.desc { color:var(--sub); font-size:12px; }
+.switch { position:relative; width:36px; height:20px; display:inline-block; }
+.switch input { display:none; }
+.sl { position:absolute; inset:0; background:#3a4152; border-radius:10px; transition:.2s; cursor:pointer; }
+.sl:before { content:""; position:absolute; width:14px; height:14px; border-radius:50%; background:#fff; top:3px; left:3px; transition:.2s; }
+.switch input:checked + .sl { background:var(--ok); }
+.switch input:checked + .sl:before { left:19px; }
+.badge { display:inline-block; padding:1px 8px; border-radius:10px; font-size:11px; }
+.badge.ok { background:rgba(63,185,111,.15); color:var(--ok); }
+.badge.bad { background:rgba(229,72,77,.15); color:var(--bad); }
+.badge.src { background:rgba(79,140,255,.12); color:var(--acc); }
+.pin { cursor:pointer; user-select:none; opacity:.35; }
+.pin.on { opacity:1; }
+.frow { display:flex; align-items:center; gap:8px; margin-bottom:8px; flex-wrap:wrap; }
+#login { position:fixed; inset:0; background:rgba(0,0,0,.75); display:flex; align-items:center; justify-content:center; z-index:9; }
+#login .card { width:340px; }
+.row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+.label { color:var(--sub); font-size:12px; min-width:150px; display:inline-block; }
+form label { display:flex; align-items:center; gap:8px; margin-bottom:10px; flex-wrap:wrap; }
+.muted { color:var(--sub); font-size:12px; }
+.guide { margin:6px 0 2px; }
+.guide summary { cursor:pointer; color:var(--acc); font-size:12px; user-select:none; }
+.guide ol { margin:8px 0 8px 18px; color:var(--sub); font-size:12px; }
+.guide li { margin-bottom:6px; }
+.guide a { color:var(--acc); }
+.abtn { display:inline-block; background:transparent; border:1px solid var(--acc); color:var(--acc); border-radius:8px; padding:4px 12px; font-size:12px; text-decoration:none; margin-right:8px; }
+.toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:var(--card); border:1px solid var(--line); padding:10px 18px; border-radius:10px; z-index:99; }
+.hide { display:none !important; }
+</style>
+</head>
+<body>
+<div id="login" class="hide">
+  <div class="card">
+    <h1>🔐 访问验证</h1>
+    <p class="muted" style="margin:6px 0 12px">输入服务端 .env 中配置的 ADMIN_TOKEN（唯一保留在 .env 的项）</p>
+    <input id="keyInput" type="password" placeholder="ADMIN_TOKEN" style="width:100%">
+    <p id="keyErr" class="muted" style="color:var(--bad); margin-top:6px"></p>
+    <div style="margin-top:10px; text-align:right"><button onclick="saveKey()">进入</button></div>
+  </div>
+</div>
+<div class="wrap">
+  <h1>🛰 release-radar</h1>
+  <div class="sub">GitHub 星标仓库发布监控 · 新版本自动推送到微信 / Telegram · 全部配置可视化</div>
+  <div class="chips" id="chips"></div>
+  <div class="tabs">
+    <div class="tab active" data-tab="repos">📦 仓库</div>
+    <div class="tab" data-tab="history">📜 历史</div>
+    <div class="tab" data-tab="settings">⚙️ 设置</div>
+  </div>
+
+  <div id="tab-repos">
+    <div class="card">
+      <div class="toolbar">
+        <input id="q" placeholder="🔍 搜索全部仓库：owner/repo、名称或描述，如 redis" style="flex:1;min-width:240px">
+        <button class="ghost mini" onclick="clearSearch()">✕ 清空</button>
+        <select id="sortSel" onchange="loadRepos(0)">
+          <option value="name">排序：通知开启优先+名称</option>
+          <option value="pushed">排序：仓库更新时间 新→旧</option>
+          <option value="starred">排序：星标时间 新→旧</option>
+          <option value="checked">排序：最近检查 新→旧</option>
+        </select>
+        <button class="ghost mini" onclick="toggleSelect()">☑ 批量选择</button>
+        <button class="mini" onclick="doCheck()">⚡ 立即检查</button>
+        <button class="ghost mini" onclick="doSync()">🔄 同步星标</button>
+        <button class="ghost mini" onclick="doDigest()">📊 汇总推送</button>
+        <button class="ghost mini" onclick="toggleAll(true)">全部开启</button>
+        <button class="ghost mini" onclick="toggleAll(false)">全部关闭</button>
+        <span style="flex:1"></span>
+        <input id="addRepo" placeholder="手动添加 owner/repo" style="width:200px">
+        <button class="mini" onclick="addRepo()">添加</button>
+        <label class="muted" style="display:flex;align-items:center;gap:4px"><input type="checkbox" id="showHidden"> 已隐藏</label>
+      </div>
+      <div id="batchBar" class="toolbar hide" style="background:#12151b; border-radius:8px; padding:8px">
+        <span class="muted">已选 <b id="selCount">0</b> 个：</span>
+        <button class="mini" onclick="batch('enable')">开启通知</button>
+        <button class="ghost mini" onclick="batch('disable')">关闭通知</button>
+        <button class="ghost mini" onclick="batch('hide')">隐藏</button>
+        <button class="ghost mini" onclick="selAll()">全选当前页</button>
+        <button class="ghost mini" onclick="toggleSelect()">退出选择</button>
+      </div>
+      <table>
+        <thead><tr><th style="width:44px">通知</th><th>仓库</th><th style="width:110px">最新版本</th><th style="width:50px">重点</th><th style="width:52px">操作</th></tr></thead>
+        <tbody id="repoRows"><tr><td colspan="5" class="muted">加载中…</td></tr></tbody>
+      </table>
+      <div class="muted" id="repoMore" style="margin-top:8px; text-align:center"></div>
+    </div>
+  </div>
+
+  <div id="tab-history" class="hide">
+    <div class="card">
+      <div class="toolbar"><button class="ghost mini" onclick="loadHistory()">刷新</button><span class="muted">最近 200 条推送记录（实时失败的消息若处于待通知状态，会在下次汇总时补发）</span></div>
+      <table>
+        <thead><tr><th style="width:150px">时间</th><th>仓库</th><th style="width:110px">版本</th><th style="width:110px">通道</th><th style="width:64px">状态</th><th>详情</th></tr></thead>
+        <tbody id="histRows"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div id="tab-settings" class="hide">
+    <div class="card">
+      <h3 style="margin-bottom:12px">推送设置</h3>
+      <form onsubmit="saveMain(event)">
+        <label><span class="label">推送模式</span>
+          <select id="s_mode"><option value="realtime">实时逐条</option><option value="digest">定时汇总</option></select>
+        </label>
+        <label><span class="label">发布检查间隔(分钟)</span><input id="s_interval" type="number" min="1" max="1440" style="width:90px"></label>
+        <label><span class="label">星标同步间隔(分钟)</span><input id="s_sync" type="number" min="5" max="1440" style="width:90px"></label>
+        <label><span class="label">汇总时间</span><input id="s_digest" placeholder="08:00,20:00" style="width:160px"></label>
+        <label><span class="label">包含 Pre-release</span><input id="s_pre" type="checkbox"></label>
+        <label><span class="label">首日推送各仓库当前最新版</span><input id="s_baseline" type="checkbox"></label>
+        <label><span class="label">英文日志自动翻译为中文</span><input id="s_trans" type="checkbox"></label>
+        <label><span class="label">日志截断(行)</span><input id="s_lines" type="number" min="0" max="100" style="width:90px"> <span class="muted">0 = 不截断</span></label>
+        <div><button type="submit">保存推送设置</button></div>
+        <p class="muted" style="margin-top:10px">⭐标记为「重点」的仓库在汇总模式下也会实时推送；此处全部保存后即时生效，无需重启。</p>
+      </form>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-bottom:12px">GitHub Token</h3>
+      <div class="frow">
+        <span class="label">Personal Access Token</span>
+        <input id="f_github_token" type="password" style="flex:1;min-width:260px">
+        <button class="mini" onclick="saveGithub(false)">保存</button>
+        <button class="mini" onclick="saveGithub(true)">保存并同步星标</button>
+      </div>
+      <div class="row" style="margin:10px 0">
+        <a class="abtn" href="https://github.com/settings/tokens/new?description=release-radar" target="_blank" rel="noopener">🔑 前往 GitHub 生成 Token ↗</a>
+        <a class="abtn" href="https://github.com/settings/tokens" target="_blank" rel="noopener">管理已有 Token ↗</a>
+      </div>
+      <details class="guide"><summary>📖 生成步骤与权限说明</summary>
+        <ol>
+          <li>点上方「前往 GitHub 生成 Token」，用你的 GitHub 账号登录后进入创建页</li>
+          <li>Note 随意（如 release-radar），Expiration 建议选 No expiration（不过期）</li>
+          <li><b>不勾选任何权限</b>即可监控公开仓库的星标与 Release；如需监控私有仓库的星标，勾选 <b>repo</b></li>
+          <li>点底部 Generate token，复制生成的 <b>ghp_…</b> 粘贴到上方输入框 → 保存（即时生效）</li>
+          <li>回本页点「保存并同步星标」，仓库页就会刷出你全部星标仓库</li>
+        </ol>
+      </details>
+      <p class="muted">配额：无 token 仅 60 次/小时；有 token 5000 次/小时，且重复内容（304）不计数——正常使用几乎打不满。</p>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-bottom:4px">翻译服务</h3>
+      <div class="frow">
+        <span class="label">翻译渠道</span>
+        <select id="f_translate_provider" style="min-width:220px">
+          <option value="mymemory">MyMemory（免密钥，每日约 5k 字符）</option>
+          <option value="baidu">百度翻译 API（额度大，需 APPID+密钥）</option>
+        </select>
+        <button class="mini" onclick="saveTranslate()">保存翻译设置</button>
+      </div>
+      <div class="frow">
+        <span class="label">百度 APP ID</span>
+        <input id="f_baidu_appid" style="flex:1;min-width:220px">
+      </div>
+      <div class="frow">
+        <span class="label">百度密钥 Secret</span>
+        <input id="f_baidu_secret" type="password" style="flex:1;min-width:220px">
+        <a class="muted" href="javascript:clearBaiduSecret()">清除</a>
+      </div>
+      <div class="row" style="margin-top:6px"><a class="abtn" href="https://fanyi-api.baidu.com/" target="_blank" rel="noopener">打开百度翻译开放平台 ↗</a></div>
+      <details class="guide"><summary>📖 百度翻译 APPID/密钥获取步骤</summary>
+        <ol>
+          <li>打开 fanyi-api.baidu.com → 登录百度账号 → 右上角「控制台」</li>
+          <li>左侧「总览」→ 服务选择「通用翻译」→ 点「立即开通」（标准版免费）</li>
+          <li>开通后进「开发者信息」页，即可看到 <b>APP ID</b> 和 <b>密钥</b></li>
+          <li>两项填到本页 → 渠道选「百度翻译 API」→ 保存，即时生效</li>
+        </ol>
+      </details>
+      <p class="muted" id="transHint">当前渠道：加载中…</p>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-bottom:4px">通知渠道</h3>
+      <p class="muted" style="margin-bottom:12px">可同时启用多个渠道，保存后立即生效；点击「发送测试」验证配置。凭据保存在服务端数据库中，API 仅返回遮蔽提示。</p>
+      <div id="channelBox"><div class="muted">加载中…</div></div>
+      <div style="margin-top:6px"><button class="ghost mini" onclick="doDigest()">📊 立即执行一次汇总</button></div>
+    </div>
+  </div>
+</div>
+<script>
+const esc = s => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+// 会话：内存优先，sessionStorage/localStorage/Cookie 三重兜底
+let MEM_KEY = '';
+const KEY = () => {
+  if (MEM_KEY) return MEM_KEY;
+  try { MEM_KEY = sessionStorage.getItem('rr_key') || ''; } catch (e) {}
+  if (!MEM_KEY) { try { MEM_KEY = localStorage.getItem('rr_key') || ''; } catch (e) {} }
+  return MEM_KEY;
+};
+function setKey(k) {
+  MEM_KEY = k;
+  try { sessionStorage.setItem('rr_key', k); } catch (e) {}
+  try { localStorage.setItem('rr_key', k); } catch (e) {}
+}
+let STATUS = null, SETTINGS = null;
+const CHANNELS = [
+  { id:'wecom', label:'企业微信自建应用（直达个人微信）',
+    desc:'推荐主渠道。免费无条数限制，配置完成后消息直接出现在你的个人微信里。',
+    enabledKey:'channel_wecom',
+    fields:[
+      {k:'wecom_corp_id', l:'企业ID CorpID'},
+      {k:'wecom_agent_id', l:'应用 AgentId'},
+      {k:'wecom_secret', l:'应用 Secret', secret:true},
+      {k:'wecom_touser', l:'接收人（@all 或成员账号）'},
+      {k:'wecom_cb_token', l:'回调 Token（接收消息URL验证用）'},
+      {k:'wecom_cb_aeskey', l:'回调 EncodingAESKey', secret:true},
+    ],
+    selects:[ {k:'wecom_msg_style', l:'消息样式', opts:[
+      ['text','纯文本（个人微信可见，推荐）'],
+      ['markdown','Markdown 卡片（仅企业微信 App 美观）'],
+    ]} ],
+    guide:[
+      '① 打开 work.weixin.qq.com，用手机号注册企业微信（个人即可，免费，不需要营业执照）',
+      '② 电脑浏览器登录管理后台 → 应用管理 → 创建应用（名字随意，如 release-radar）→ 记下页面上的 AgentId 和 Secret',
+      '③ 我的企业 → 企业信息 → 复制最上方的企业ID（CorpID）',
+      '④ 关键一步：手机微信里进入该企业的「我的企业 → 微信插件」，用微信扫码关注「微工作台」——不做这步消息只出现在企业微信 App 里，做了才直达个人微信',
+      '⑤ 回到本页填入 CorpID / AgentId / Secret（接收人默认 @all 即全员）→ 保存',
+      '⑥ 应用详情页 → 企业可信IP → 配置 → 直接填 139.159.138.216 试试。若提示「请先设置可信域名或接收消息服务器URL」，走 ⑦',
+      '⑦ 在提示里点「设置接收消息服务器URL」→ 数据类型选 明文模式 → 自定义或点随机生成 Token 和 EncodingAESKey → 把这两项同步填到本页「回调 Token / 回调 EncodingAESKey」两个字段并保存 → 回企业微信把 URL 填为 http://139.159.138.216:8620/wecom_callback → 保存（应立即验证通过）',
+      '⑧ 回到企业可信IP对话框 → 填 139.159.138.216 → 确定 → 点本页「发送测试」',
+      '⑨ 发送测试报错时看历史页详情：60020=可信IP没生效等几分钟再试；signature不对=回调Token两边不一致；解密失败=EncodingAESKey两边不一致'
+    ],
+    link:'https://work.weixin.qq.com/', linkLabel:'打开企业微信官网' },
+  { id:'wecom_webhook', label:'企微群机器人',
+    desc:'把更新通知发进企业微信群。注意：群消息在个人微信里看不到，需装企业微信 App。',
+    enabledKey:'channel_wecom_webhook',
+    fields:[ {k:'wecom_webhook_url', l:'Webhook 地址', secret:true} ],
+    guide:[
+      '① 手机/电脑企业微信进入目标群聊 → 右上角「…」群设置 → 群机器人 → 添加机器人',
+      '② 创建后复制 Webhook 地址（形如 https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=xxxx）',
+      '③ 粘贴到本页保存 → 点「发送测试」'
+    ] },
+  { id:'serverchan', label:'Server酱',
+    desc:'最省事的微信推送（经公众号通道）。免费 5 条/天，星标仓库多时建议配合「定时汇总」模式。',
+    enabledKey:'channel_serverchan',
+    fields:[ {k:'serverchan_sendkey', l:'SendKey', secret:true} ],
+    guide:[
+      '① 打开 sct.ftqq.com，用微信扫码登录',
+      '② 登录后首页即可看到你的 SendKey（SCT 开头），点复制',
+      '③ 粘贴到本页保存 → 点「发送测试」，微信「服务通知」里查收'
+    ],
+    link:'https://sct.ftqq.com/', linkLabel:'打开 Server酱' },
+  { id:'pushplus', label:'PushPlus',
+    desc:'公众号模板消息推送，免费额度较宽。',
+    enabledKey:'channel_pushplus',
+    fields:[ {k:'pushplus_token', l:'Token', secret:true} ],
+    guide:[
+      '① 打开 pushplus.plus，微信扫码登录',
+      '② 登录后首页「一对一推送」复制你的 token（32 位）',
+      '③ 粘贴到本页保存 → 点「发送测试」'
+    ],
+    link:'https://www.pushplus.plus/', linkLabel:'打开 PushPlus' },
+  { id:'telegram', label:'Telegram Bot',
+    desc:'实时性最好、无条数限制。前提：部署本服务的服务器必须能访问 api.telegram.org（国内服务器默认不通，留空即可）。',
+    enabledKey:'channel_telegram',
+    fields:[ {k:'tg_bot_token', l:'Bot Token', secret:true}, {k:'tg_chat_id', l:'Chat ID'} ],
+    guide:[
+      '① 手机安装 Telegram，搜索 @BotFather 发送 /newbot，按提示创建机器人，复制它给你的 HTTP API Token（形如 123456:ABC-xxx）',
+      '② 给你刚创建的 bot 随便发一条消息（如 hi），否则拿不到 chat_id',
+      '③ 浏览器打开 https://api.telegram.org/bot<你的Token>/getUpdates，在返回的 JSON 里找到 "chat":{"id": 数字}，那个数字就是 Chat ID',
+      '④ Token 与 Chat ID 都填入本页 → 保存 → 点「发送测试」'
+    ],
+    link:'https://t.me/BotFather', linkLabel:'打开 @BotFather' },
+];
+async function api(path, opts = {}) {
+  let r;
+  try {
+    r = await fetch(path, { ...opts, headers: { 'Content-Type': 'application/json', 'X-API-Key': KEY() } });
+  } catch (e) {
+    throw new Error('网络请求失败（' + (e.message || e) + '）——请确认地址是 http:// 开头、端口 8620 可达');
+  }
+  if (r.status === 401) { document.getElementById('login').classList.remove('hide'); throw new Error('unauthorized'); }
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.detail || r.statusText);
+  return d;
+}
+// 支持 ?key=xxx 直达链接：免去手动输入令牌
+const _urlKey = new URLSearchParams(location.search).get('key');
+if (_urlKey) {
+  setKey(_urlKey.trim());
+  history.replaceState(null, '', location.pathname);
+}
+async function saveKey() {
+  const st = document.getElementById('keyErr');
+  const k = document.getElementById('keyInput').value.trim();
+  const show = (t, bad) => { st.textContent = t; st.style.color = bad ? 'var(--bad)' : 'var(--sub)'; };
+  show('① 校验令牌…');
+  setKey(k);
+  let r;
+  try {
+    r = await fetch('/login', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: k }) });
+  } catch (e) {
+    show('❌ 浏览器连不上服务器（' + (e.message || e) + '）——检查地址 http:// 与 8620 端口、代理/VPN', true);
+    return;
+  }
+  if (r.status === 401) { show('❌ 令牌错误：请整段复制粘贴，勿手动敲入', true); return; }
+  if (!r.ok) { show('❌ /login HTTP ' + r.status, true); return; }
+  show('② 令牌正确，正在进入面板…', false);
+  // 整页刷新：强制重建渲染（内置浏览器 WebView 停留旧帧的场景也能正确进入）
+  setTimeout(() => location.reload(), 300);
+}
+document.getElementById('keyInput').addEventListener('keydown', e => { if (e.key === 'Enter') saveKey(); });
+function toast(msg) {
+  const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg;
+  document.body.appendChild(t); setTimeout(() => t.remove(), 2600);
+}
+const fmtT = s => s ? String(s).replace('T', ' ').slice(0, 16) : '—';
+const fmtK = n => { n = +n || 0; return n >= 1000 ? (n / 1000).toFixed(1).replace(/\.0$/, '') + 'k' : String(n); };
+const cleanMd = s => String(s || '')
+  .replace(/<!--[\s\S]*?-->/g, '')
+  .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+  .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+  .replace(/<\/?[a-zA-Z][^>]*>/g, '')
+  .replace(/```[a-zA-Z0-9_-]*\n?/g, '')
+  .replace(/\*\*|__/g, '')
+  .split('\n').map(x => x.trim()).filter(Boolean).slice(0, 8).join('\n') || '（无更新日志）';
+
+async function loadStatus() {
+  STATUS = await api('/api/status');
+  SETTINGS = await api('/api/settings');
+  const s = STATUS;
+  const activeN = s.channels.filter(c => c.active).length;
+  const chip = (l, v) => `<div class="chip">${l} <b>${v}</b></div>`;
+  document.getElementById('chips').innerHTML =
+    chip('监控仓库', `${s.repos_notify_on} / ${s.repos_total}`) +
+    chip('模式', s.mode === 'realtime' ? '实时逐条' : '定时汇总') +
+    chip('检查间隔', s.check_interval_min + ' 分钟') +
+    chip('GitHub 配额', s.github_remaining != null ? `${s.github_remaining} / ${s.github_limit || '?'}` : '—') +
+    (s.github_token_set ? chip('Token', '已配置') : chip('Token', '未配置 ⚠')) +
+    chip('生效渠道', `${activeN} 个`) +
+    (s.next_runs && s.next_runs.check ? chip('下次检查', fmtT(s.next_runs.check).slice(11)) : '') +
+    (s.last_full_check ? chip('上次检查', fmtT(s.last_full_check).slice(11)) : '');
+  document.getElementById('s_mode').value = s.mode;
+  document.getElementById('s_interval').value = s.check_interval_min;
+  document.getElementById('s_sync').value = s.star_sync_interval_min;
+  document.getElementById('s_digest').value = s.digest_times;
+  document.getElementById('s_pre').checked = s.include_prerelease === '1';
+  document.getElementById('s_baseline').checked = s.baseline_notify === '1';
+  document.getElementById('s_trans').checked = s.translate_enabled === '1';
+  document.getElementById('f_translate_provider').value = SETTINGS.translate_provider || 'mymemory';
+  document.getElementById('f_baidu_appid').value = SETTINGS.baidu_appid || '';
+  const bs = document.getElementById('f_baidu_secret');
+  bs.value = '';
+  bs.placeholder = SETTINGS.baidu_secret_set ? '已配置（' + SETTINGS.baidu_secret + '）留空不修改' : '未配置';
+  document.getElementById('transHint').textContent =
+    '当前渠道：' + (SETTINGS.translate_provider === 'baidu' ? '百度翻译 API' : 'MyMemory（免密钥）')
+    + ' ｜ 英文自动翻译：' + (s.translate_enabled === '1' ? '开启' : '关闭');
+  document.getElementById('s_lines').value = s.changelog_max_lines;
+  renderChannels(s.channels);
+  renderGithubToken();
+}
+function renderGithubToken() {
+  const el = document.getElementById('f_github_token');
+  if (SETTINGS.github_token_set) el.placeholder = `已配置（${SETTINGS.github_token}）留空不修改`;
+  else el.placeholder = '未配置，粘贴 ghp_… 后保存';
+}
+function renderChannels(chans) {
+  document.getElementById('channelBox').innerHTML = CHANNELS.map(c => {
+    const st = chans.find(x => x.id === c.id) || {};
+    const badge = st.active ? '<span class="badge ok">生效中</span>'
+      : st.configured ? '<span class="badge src">已配置 · 未启用</span>'
+      : '<span class="badge bad">未配置</span>';
+    const fields = c.fields.map(f => {
+      const set = !!SETTINGS[f.k + '_set'];
+      const val = f.secret ? '' : esc(SETTINGS[f.k] || '');
+      const ph = f.secret
+        ? (set ? '已配置（' + esc(SETTINGS[f.k]) + '）留空不修改' : '未配置')
+        : '';
+      return `
+      <div class="frow">
+        <span class="label">${f.l}</span>
+        <input id="f_${f.k}" type="${f.secret ? 'password' : 'text'}" value="${val}" style="flex:1;min-width:220px" placeholder="${ph}">
+        ${f.secret && set ? `<a class="muted" href="javascript:clearField('${f.k}')">清除</a>` : ''}
+      </div>`;
+    }).join('');
+    return `<div class="card inner">
+      <div class="row" style="justify-content:space-between">
+        <div class="row"><b>${c.label}</b> ${badge}
+          <span class="muted">启用</span>
+          <label class="switch"><input type="checkbox" id="en_${c.id}" ${st.enabled ? 'checked' : ''}><span class="sl"></span></label>
+        </div>
+        <div class="row">
+          <button class="ghost mini" onclick="saveChannel('${c.id}')">保存</button>
+          <button class="ghost mini" onclick="testChannel('${c.id}')">发送测试</button>
+        </div>
+      </div>
+      <div class="muted" style="margin:4px 0 10px">${c.desc}</div>
+      ${fields}
+      ${(c.selects || []).map(s => `
+        <div class="frow">
+          <span class="label">${s.l}</span>
+          <select id="f_${s.k}" style="flex:1;min-width:220px">${s.opts.map(o => `<option value="${o[0]}" ${SETTINGS[s.k] === o[0] ? 'selected' : ''}>${o[1]}</option>`).join('')}</select>
+        </div>`).join('')}
+      <details class="guide"><summary>📖 点开看详细配置教程</summary>
+        <ol>${(c.guide || []).map(g => `<li>${g}</li>`).join('')}</ol>
+        ${c.link ? `<a class="abtn" href="${c.link}" target="_blank" rel="noopener">${c.linkLabel || '打开官网'} ↗</a>` : ''}
+      </details>
+    </div>`;
+  }).join('');
+}
+function clearField(k) {
+  const el = document.getElementById('f_' + k);
+  el.dataset.clear = '1'; el.value = ''; el.placeholder = '保存后将清除已保存的值';
+}
+function clearBaiduSecret() {
+  const el = document.getElementById('f_baidu_secret');
+  el.dataset.clear = '1'; el.value = ''; el.placeholder = '保存后将清除已保存的密钥';
+}
+async function saveTranslate() {
+  const body = {
+    translate_provider: document.getElementById('f_translate_provider').value,
+  };
+  const appid = document.getElementById('f_baidu_appid').value.trim();
+  if (appid) body.baidu_appid = appid;
+  const secret = document.getElementById('f_baidu_secret');
+  if (secret.dataset.clear === '1') body.baidu_secret = '__CLEAR__';
+  else if ((secret.value || '').trim()) body.baidu_secret = secret.value.trim();
+  await api('/api/settings', { method: 'POST', body: JSON.stringify(body) });
+  toast('翻译设置已保存并生效'); loadStatus();
+}
+async function saveMain(e) {
+  e.preventDefault();
+  await api('/api/settings', { method: 'POST', body: JSON.stringify({
+    mode: document.getElementById('s_mode').value,
+    check_interval_min: +document.getElementById('s_interval').value,
+    star_sync_interval_min: +document.getElementById('s_sync').value,
+    digest_times: document.getElementById('s_digest').value,
+    include_prerelease: document.getElementById('s_pre').checked,
+    baseline_notify: document.getElementById('s_baseline').checked,
+    translate_enabled: document.getElementById('s_trans').checked,
+    changelog_max_lines: +document.getElementById('s_lines').value }) });
+  toast('已保存，全部即时生效'); loadStatus();
+}
+async function saveGithub(alsoSync) {
+  const el = document.getElementById('f_github_token');
+  const body = {};
+  if (el.dataset.clear === '1') body.github_token = '__CLEAR__';
+  else if ((el.value || '').trim()) body.github_token = el.value.trim();
+  await api('/api/settings', { method: 'POST', body: JSON.stringify(body) });
+  delete el.dataset.clear; el.value = '';
+  toast('GitHub Token 已保存并生效');
+  loadStatus();
+  if (alsoSync) { try { const d = await api('/api/sync_now', { method: 'POST' }); toast(d.msg); setTimeout(loadRepos, 6000); } catch (e) { toast('同步失败: ' + e.message); } }
+}
+async function saveChannel(id) {
+  const c = CHANNELS.find(x => x.id === id);
+  const body = {};
+  body[c.enabledKey] = document.getElementById('en_' + id).checked;
+  for (const f of c.fields) {
+    const el = document.getElementById('f_' + f.k);
+    if (el.dataset.clear === '1') body[f.k] = '__CLEAR__';
+    else if ((el.value || '').trim()) body[f.k] = el.value.trim();
+  }
+  for (const s of (c.selects || [])) {
+    body[s.k] = document.getElementById('f_' + s.k).value;
+  }
+  await api('/api/settings', { method: 'POST', body: JSON.stringify(body) });
+  toast('已保存并生效'); loadStatus();
+}
+async function loadRepos(offset = 0) {
+  const q = encodeURIComponent(document.getElementById('q').value.trim());
+  const hidden = document.getElementById('showHidden').checked ? 1 : 0;
+  const sort = document.getElementById('sortSel').value;
+  const d = await api(`/api/repos?q=${q}&offset=${offset}&limit=100&hidden=${hidden}&sort=${sort}`);
+  const rows = d.items.map(r => `
+    <tr>
+      <td>${selectMode
+        ? `<input type="checkbox" class="rowchk" data-id="${r.id}" onchange="selCount()">`
+        : `<label class="switch"><input type="checkbox" ${r.notify_enabled ? 'checked' : ''} onchange="toggleRepo(${r.id}, this.checked)"><span class="sl"></span></label>`}</td>
+      <td><a href="${esc(r.html_url)}" target="_blank">${esc(r.full_name)}</a> ${r.source === 'manual' ? '<span class="badge src">手动</span>' : ''}
+          <span class="badge src" title="仓库星标数">⭐ ${fmtK(r.stars)}</span>
+          <div class="desc">${esc(r.description)}</div>
+          <details class="guide"><summary>📄 最新日志 ${r.rel_tag ? esc(r.rel_tag) + '（发布 ' + fmtT(r.rel_pub).slice(5) + '）' : ''}</summary>
+            <div class="desc" style="white-space:pre-line; margin:6px 0; max-height:220px; overflow:auto" id="log_${r.id}">${esc(cleanMd(r.rel_body))}</div>
+            ${r.rel_body ? `<a class="muted" href="javascript:translateLog(${r.id})" id="tl_${r.id}" style="margin-right:10px">🌐 翻译为中文</a>` : ''}
+            ${r.rel_url ? `<a href="${esc(r.rel_url)}" target="_blank">查看完整 Release ↗</a>` : ''}
+          </details>
+      </td>
+      <td class="desc">🏷 ${esc(r.latest_tag) || '—'}<div class="desc">${r.pushed_at ? '⏱ 代码更新 ' + fmtT(r.pushed_at).slice(5) : ''}</div><div class="desc">${fmtT(r.last_checked).slice(5) !== '—' ? '查于 ' + fmtT(r.last_checked).slice(5) : ''}</div></td>
+      <td><span class="pin ${r.pinned ? 'on' : ''}" title="重点仓库：汇总模式下也实时推送" onclick="pinRepo(${r.id}, ${r.pinned ? 0 : 1})">⭐</span></td>
+      <td><button class="ghost mini" onclick="${r.hidden ? 'unhide' : 'hide'}Repo(${r.id})">${r.hidden ? '恢复' : '隐藏'}</button></td>
+    </tr>`).join('');
+  if (offset === 0) document.getElementById('repoRows').innerHTML = rows || '<tr><td colspan="5" class="muted">暂无仓库：配置 GitHub Token 后点「同步星标」，或在上方手动添加</td></tr>';
+  else document.getElementById('repoRows').insertAdjacentHTML('beforeend', rows);
+  document.getElementById('repoMore').innerHTML =
+    (d.items.length === 100 && offset + 100 < d.total ? `<a href="javascript:loadRepos(${offset + 100})">加载更多</a> · ` : '') + `共 ${d.total} 个`;
+}
+async function loadHistory() {
+  const d = await api('/api/history?limit=200');
+  document.getElementById('histRows').innerHTML = d.items.map(h => `
+    <tr><td class="desc">${fmtT(h.created_at)}</td><td>${esc(h.repo)}</td><td class="desc">${esc(h.tag)}</td>
+    <td class="desc">${esc(h.channel)}</td>
+    <td><span class="badge ${h.status === 'sent' ? 'ok' : 'bad'}">${h.status === 'sent' ? '成功' : '失败'}</span></td>
+    <td class="desc">${esc(h.detail)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">暂无记录</td></tr>';
+}
+async function toggleRepo(id, on) { await api(`/api/repos/${id}/toggle`, { method: 'POST', body: JSON.stringify({ enabled: on }) }); loadStatus(); }
+// ---------- 批量选择 ----------
+let selectMode = false;
+function toggleSelect() {
+  selectMode = !selectMode;
+  document.getElementById('batchBar').classList.toggle('hide', !selectMode);
+  if (!selectMode) return loadRepos(0);
+  loadRepos(0);
+  toast('已进入批量选择模式');
+}
+function selCount() {
+  const n = document.querySelectorAll('.rowchk:checked').length;
+  document.getElementById('selCount').textContent = n;
+}
+function selAll() {
+  document.querySelectorAll('.rowchk').forEach(c => c.checked = true);
+  selCount();
+}
+async function batch(action) {
+  const ids = [...document.querySelectorAll('.rowchk:checked')].map(c => +c.dataset.id);
+  if (!ids.length) return toast('请先勾选仓库');
+  const d = await api('/api/repos/batch', { method: 'POST', body: JSON.stringify({ ids, action }) });
+  toast(`已对 ${d.count} 个仓库执行${action === 'hide' ? '隐藏' : action === 'enable' ? '开启' : '关闭'}`);
+  toggleSelect(); loadRepos(0); loadStatus();
+}
+// ---------- 更新日志翻译 ----------
+const hasCJK = s => /[\u4e00-\u9fff]/.test(s || '');
+async function translateLog(rid) {
+  const el = document.getElementById('log_' + rid);
+  const link = document.getElementById('tl_' + rid);
+  if (!el) return;
+  if (link) link.textContent = '⏳ 翻译中…';
+  try {
+    const d = await api('/api/translate', { method: 'POST', body: JSON.stringify({ repo_id: rid }) });
+    el.textContent = d.text;
+    if (link) link.textContent = d.translated ? '✅ 已翻译为中文' : '⚠ ' + (d.reason || '未翻译');
+  } catch (e) {
+    if (link) link.textContent = '⚠ ' + e.message;
+  }
+}
+// 展开「最新日志」时，若开启了自动翻译且内容无中文，则自动翻译
+document.getElementById('repoRows').addEventListener('toggle', e => {
+  const d = e.target.closest && e.target.closest('details');
+  if (!d || !d.open) return;
+  const el = d.querySelector('[id^="log_"]');
+  if (!el || el.dataset.done) return;
+  el.dataset.done = '1';
+  if (STATUS && STATUS.translate_enabled === '1' && !hasCJK(el.textContent)) translateLog(+el.id.slice(4));
+}, true);
+async function pinRepo(id, v) { await api(`/api/repos/${id}/pin`, { method: 'POST', body: JSON.stringify({ pinned: v }) }); loadRepos(0); }
+async function hideRepo(id) { await api(`/api/repos/${id}/hide`, { method: 'POST' }); loadRepos(0); loadStatus(); }
+async function unhideRepo(id) { await api(`/api/repos/${id}/unhide`, { method: 'POST' }); loadRepos(0); }
+async function toggleAll(on) { await api('/api/repos/toggle_all', { method: 'POST', body: JSON.stringify({ enabled: !!on }) }); loadRepos(0); loadStatus(); toast(on ? '已全部开启' : '已全部关闭'); }
+async function addRepo() {
+  const v = document.getElementById('addRepo').value.trim();
+  if (!v) return;
+  try { await api('/api/repos', { method: 'POST', body: JSON.stringify({ full_name: v }) }); document.getElementById('addRepo').value = ''; loadRepos(0); toast('已添加 ' + v); }
+  catch (e) { toast('失败: ' + e.message); }
+}
+// ---------- 手动任务：触发后轮询完成状态，弹摘要提示并刷新 ----------
+let _watch = null, _watchTimer = null;
+function watchTask(name, doneText) {
+  stopWatch();
+  _watch = { name, t0: Date.now() };
+  _watchTimer = setInterval(pollTask, 2000);
+  if (doneText) toast(doneText);
+}
+async function pollTask() {
+  if (!_watch) return;
+  let d;
+  try { d = await api('/api/task_status'); } catch (e) { return; }
+  const info = d[_watch.name];
+  if (info && info.done) {
+    const name = _watch.name;
+    stopWatch();
+    toast((info.ok ? '✅ ' : '⚠ ') + (info.msg || '完成'));
+    loadStatus();                      // 刷新顶部芯片（仓库数量等）
+    loadHistory();
+    if (name === 'sync') loadRepos(0);
+    if (name === 'check') loadRepos(0);
+  } else if (Date.now() - _watch.t0 > 300000) {
+    stopWatch();
+    toast('⌛ 5 分钟未收到完成通知（任务可能仍在后台执行，可看历史页）');
+  }
+}
+function stopWatch() {
+  if (_watchTimer) { clearInterval(_watchTimer); _watchTimer = null; }
+  _watch = null;
+}
+async function doCheck() { const d = await api('/api/check_now', { method: 'POST' }); watchTask('check', d.msg); }
+async function doSync() {
+  try { const d = await api('/api/sync_now', { method: 'POST' }); watchTask('sync', d.msg); }
+  catch (e) { toast(e.message); }
+}
+async function doDigest() { const d = await api('/api/digest_now', { method: 'POST' }); watchTask('digest', d.msg); }
+async function testChannel(c) { try { await api('/api/test_channel', { method: 'POST', body: JSON.stringify({ channel: c }) }); toast('测试消息已发送，请查收'); } catch (e) { toast('失败: ' + e.message); } }
+document.querySelectorAll('.tab').forEach(t => t.onclick = () => {
+  document.querySelectorAll('.tab').forEach(x => x.classList.remove('active'));
+  t.classList.add('active');
+  ['repos', 'history', 'settings'].forEach(id => document.getElementById('tab-' + id).classList.toggle('hide', id !== t.dataset.tab));
+});
+document.getElementById('showHidden').onchange = () => loadRepos(0);
+// 搜索：输入即搜（300ms 防抖），回车立即搜，✕ 一键清空
+let _qTimer = null;
+document.getElementById('q').addEventListener('input', () => {
+  clearTimeout(_qTimer);
+  _qTimer = setTimeout(() => loadRepos(0), 300);
+});
+document.getElementById('q').addEventListener('keydown', e => { if (e.key === 'Enter') loadRepos(0); });
+function clearSearch() {
+  document.getElementById('q').value = '';
+  loadRepos(0);
+}
+async function boot(showErr) {
+  try { await loadStatus(); await loadRepos(0); await loadHistory(); return null; }
+  catch (e) {
+    if (e.message === 'unauthorized') {
+      // 会话失效（服务重启等）：用本地保存的令牌静默重登一次
+      if (!_bootRetried && KEY()) {
+        _bootRetried = true;
+        try {
+          const r = await fetch('/login', { method: 'POST', cache: 'no-store', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: KEY() }) });
+          if (r.ok) return boot(true);
+        } catch (e2) {}
+      }
+      document.getElementById('login').classList.remove('hide');
+      return '会话失效';
+    }
+    if (showErr) return e.message;
+    console.error(e); return null;
+  }
+}
+let _bootRetried = false;
+boot();
+setInterval(() => { if (KEY()) loadStatus().catch(() => {}); }, 30000);
+</script>
+</body>
+</html>

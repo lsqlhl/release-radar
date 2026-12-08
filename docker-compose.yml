@@ -1,0 +1,20 @@
+services:
+  release-radar:
+    build:
+      context: .
+      args:
+        # 国内拉不动 docker.io 时，在 .env 里设 BASE_IMAGE 为镜像源地址
+        BASE_IMAGE: ${BASE_IMAGE:-python:3.12-slim}
+        # 国内 pypi 超时时，在 .env 里设 PIP_INDEX_URL 为镜像源地址
+        PIP_INDEX_URL: ${PIP_INDEX_URL:-https://pypi.org/simple}
+    image: release-radar:latest
+    container_name: release-radar
+    restart: unless-stopped
+    ports:
+      - "${RR_PORT:-8620}:8620"
+    env_file: .env
+    environment:
+      - TZ=${TIMEZONE:-Asia/Shanghai}
+      - DATA_DIR=/app/data
+    volumes:
+      - ./data:/app/data
