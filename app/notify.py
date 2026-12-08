@@ -75,17 +75,35 @@ def build_release_message(repo, rel, settings) -> dict:
     return {"title": title, "markdown": markdown, "html": html, "text": text, "kind": "release"}
 
 
-def build_digest_message(rows, settings) -> dict:
-    """汇总消息（增强版）：每仓显示 旧版本→新版本、发布时间、更新日志（截断）、链接。
+def _paginate(strings, budget=3000):
+    """按字节预算把条目切成多页，返回每页的索引列表。"""
+    pages, cur, cur_len = [], [], 0
+    for i, s in enumerate(strings):
+        L = len(s.encode("utf-8")) + 2
+        if cur and cur_len + L > budget:
+            pages.append(cur)
+            cur, cur_len = [], 0
+        cur.append(i)
+        cur_len += L
+    if cur:
+        pages.append(cur)
+    return pages
 
-    返回 {"parts": [msg...]}：按字节预算自动分页（企业微信 markdown 上限 4096 字节）。
+
+def build_digest_message(rows, settings) -> dict:
+    """汇总消息（增强版）：先发「总览」（仓库名+版本号+发布时间），再发「明细」。
+
+    - 总览：仅仓库名、版本变更(v旧→v新)、发布时间
+    - 明细：每仓含发布时间、更新日志（截断）、Release 链接
+    按字节预算自动分页（企业微信 markdown 上限 4096 字节）。
     rows: [{full_name, tag_name, prev_tag, published_at, html_url, body}]
+    返回 {"parts": [msg...], "count": total}，parts 顺序即发送顺序。
     """
     total = len(rows)
     max_lines = int(settings.get("changelog_max_lines", 12) or 12)
     max_lines = max(3, min(8, max_lines))
 
-    entry_md, entry_tx = [], []
+    ov_md, ov_tx, det_md, det_tx = [], [], [], []
     for i, r in enumerate(rows, 1):
         full = r["full_name"]
         tag = r["tag_name"]
@@ -94,46 +112,44 @@ def build_digest_message(rows, settings) -> dict:
         url = r.get("html_url") or f"https://github.com/{full}/releases/tag/{tag}"
         t = fmt_time(r.get("published_at"))
         log_txt = truncate_lines(md_to_text(r.get("body") or ""), max_lines) or "（无更新日志）"
-        entry_md.append(
+        ov_md.append(f"{i}. **{full}**  `{ver}`  ·  🕐 {t}")
+        ov_tx.append(f"{i}. {full}  {ver}  ·  {t}")
+        det_md.append(
             f"**{i}. {full}**  `{ver}`\n"
             f"🕐 发布 {t}\n"
             f"📝 {log_txt}\n"
             f"🔗 [打开 Release]({url})"
         )
-        entry_tx.append(
+        det_tx.append(
             f"{i}. {full}  {ver}\n"
             f"   发布 {t}\n"
             f"{log_txt}\n"
             f"   {url}"
         )
 
-    # 按索引分页（markdown/text 同组）
-    pages, cur, cur_len = [], [], 0
-    for i, m in enumerate(entry_md):
-        L = len(m.encode("utf-8")) + 2
-        if cur and cur_len + L > 3000:
-            pages.append(cur)
-            cur, cur_len = [], 0
-        cur.append(i)
-        cur_len += L
-    if cur:
-        pages.append(cur)
-
     parts = []
-    np = len(pages)
-    for pi, idxs in enumerate(pages, 1):
-        head_md = f"### 📊 GitHub 更新汇总（第 {pi}/{np} 页 · 共 {total} 个新版本）"
-        head_tx = f"📊 GitHub 更新汇总 第{pi}/{np}页（共 {total} 个新版本）"
-        markdown = head_md + "\n\n" + "\n\n".join(entry_md[i] for i in idxs)
-        text = head_tx + "\n\n" + "\n\n".join(entry_tx[i] for i in idxs)
-        html = f"<b>{head_tx}</b>\n\n" + "\n\n".join(entry_tx[i] for i in idxs)
-        parts.append({
-            "title": f"📊 GitHub 更新汇总 ({pi}/{np})",
-            "markdown": markdown,
-            "html": html,
-            "text": text,
-            "kind": "digest",
-        })
+
+    def add_pages(strings_md, strings_tx, label):
+        pages = _paginate(strings_md)
+        np = len(pages)
+        for pi, idxs in enumerate(pages, 1):
+            pos = f" {pi}/{np}" if np > 1 else ""
+            head_md = f"### 📊 GitHub 更新汇总 · {label}{pos}（共 {total} 个新版本）"
+            head_tx = f"📊 GitHub 更新汇总 · {label}{pos}（共 {total} 个新版本）"
+            markdown = head_md + "\n\n" + "\n".join(strings_md[i] for i in idxs)
+            text = head_tx + "\n\n" + "\n".join(strings_tx[i] for i in idxs)
+            html = f"<b>{head_tx}</b>\n\n" + "\n".join(strings_tx[i] for i in idxs)
+            parts.append({
+                "title": f"📊 GitHub 更新汇总 · {label}{pos}",
+                "label": f"{label}{pos}",
+                "markdown": markdown,
+                "html": html,
+                "text": text,
+                "kind": "digest",
+            })
+
+    add_pages(ov_md, ov_tx, "总览")
+    add_pages(det_md, det_tx, "明细")
     return {"parts": parts, "count": total}
 
 

@@ -237,11 +237,13 @@ async def run_digest(state):
     parts = msg["parts"]
     ok_any = False
     for i, part in enumerate(parts, 1):
+        if i > 1:
+            await asyncio.sleep(2.5)   # 页间留间隔：避免企微投递队列重排导致乱序
         results = await state["notifier"].send_all(part)
         ok_any = ok_any or any(ok for _, ok, _ in results)
         for ch, ok, detail in results:
             db.add_history(
-                f"*(汇总 {i}/{len(parts)})*", f"{len(rows)} 个版本",
+                f"*(汇总 {part.get('label', str(i))})*", f"{len(rows)} 个版本",
                 ch, "sent" if ok else "fail", "" if ok else detail,
             )
     if ok_any:
