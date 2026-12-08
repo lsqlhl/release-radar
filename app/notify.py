@@ -91,10 +91,10 @@ def _paginate(strings, budget=3000):
 
 
 def build_digest_message(rows, settings) -> dict:
-    """汇总消息（增强版）：先发「总览」（仓库名+版本号+发布时间），再发「明细」。
+    """汇总消息（增强版）：先发「明细」，最后发「总览」（仓库名+版本号+发布时间）。
 
-    - 总览：仅仓库名、版本变更(v旧→v新)、发布时间
     - 明细：每仓含发布时间、更新日志（截断）、Release 链接
+    - 总览：仅仓库名、版本变更(v旧→v新)、发布时间 —— 置于末尾，方便消息多时一眼定位
     按字节预算自动分页（企业微信 markdown 上限 4096 字节）。
     rows: [{full_name, tag_name, prev_tag, published_at, html_url, body}]
     返回 {"parts": [msg...], "count": total}，parts 顺序即发送顺序。
@@ -148,8 +148,8 @@ def build_digest_message(rows, settings) -> dict:
                 "kind": "digest",
             })
 
-    add_pages(ov_md, ov_tx, "总览")
     add_pages(det_md, det_tx, "明细")
+    add_pages(ov_md, ov_tx, "总览")
     return {"parts": parts, "count": total}
 
 
