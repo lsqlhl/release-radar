@@ -227,29 +227,74 @@ async def run_digest(state):
             cleaned = notify.md_to_text(r.get("body") or "")
             if not cleaned or translate.is_mostly_cjk(cleaned):
                 continue
-            shown = notify.truncate_lines(cleaned, max_lines)
+            # 文件模式下写入完整文档，翻译全文；文本模式只翻译展示部分
+            shown = cleaned if str(s.get("digest_as_file", "1")) == "1" else notify.truncate_lines(cleaned, max_lines)
             try:
                 r["body"] = await translate.translate_text(shown)
             except Exception as e:
                 log.warning("翻译 %s 日志失败（回退原文）: %s", r.get("full_name"), e)
 
-    msg = notify.build_digest_message(rows, s)
-    parts = msg["parts"]
     ok_any = False
-    for i, part in enumerate(parts, 1):
-        if i > 1:
-            await asyncio.sleep(2.5)   # 页间留间隔：避免企微投递队列重排导致乱序
-        results = await state["notifier"].send_all(part)
-        ok_any = ok_any or any(ok for _, ok, _ in results)
-        for ch, ok, detail in results:
-            db.add_history(
-                f"*(汇总 {part.get('label', str(i))})*", f"{len(rows)} 个版本",
-                ch, "sent" if ok else "fail", "" if ok else detail,
-            )
+    sent_pages = 0
+    as_file = str(s.get("digest_as_file", "1")) == "1"
+    if as_file:
+        # 文件模式：明细 → .md 文件消息；总览 → 文本消息（文件之后发送）
+        doc = notify.build_digest_file(rows, s, batch_label=f"共 {len(rows)} 个新版本")
+        notifier = state["notifier"]
+        file_chans = [n for n, ch in notifier.channels.items() if hasattr(ch, "send_file")]
+        text_chans = [n for n in notifier.channels if n not in file_chans]
+        if file_chans:
+            for n in file_chans:
+                try:
+                    await notifier.channels[n].send_file(doc)
+                    ok_any = True
+                    db.add_history("*(汇总 文件)*", f"{len(rows)} 个版本", n, "sent", doc["filename"])
+                except Exception as e:
+                    db.add_history("*(汇总 文件)*", f"{len(rows)} 个版本", n, "fail", str(e)[:300])
+            sent_pages += 1
+        # 不支持文件的通道：回退为完整文本分页
+        if text_chans:
+            fallback = notify.build_digest_message(rows, s)
+            for i, part in enumerate(fallback["parts"], 1):
+                if i > 1 or file_chans:
+                    await asyncio.sleep(2.5)
+                for n in text_chans:
+                    try:
+                        await notifier.channels[n].send(part)
+                        ok_any = True
+                        db.add_history(f"*(汇总 {part.get('label', i)})*", f"{len(rows)} 个版本", n, "sent", "")
+                    except Exception as e:
+                        db.add_history(f"*(汇总 {part.get('label', i)})*", f"{len(rows)} 个版本", n, "fail", str(e)[:300])
+                sent_pages += 1
+        # 总览文本（最后发送）
+        ov = notify.build_digest_overview(rows, s)
+        for i, part in enumerate(ov["parts"], 1):
+            if sent_pages > 0 or i > 1:
+                await asyncio.sleep(2.5)
+            results = await notifier.send_all(part)
+            ok_any = ok_any or any(ok for _, ok, _ in results)
+            for ch, ok, detail in results:
+                db.add_history(f"*(汇总 {part['label']})*", f"{len(rows)} 个版本", ch, "sent" if ok else "fail", "" if ok else detail)
+            sent_pages += 1
+    else:
+        msg = notify.build_digest_message(rows, s)
+        parts = msg["parts"]
+        for i, part in enumerate(parts, 1):
+            if i > 1:
+                await asyncio.sleep(2.5)   # 页间留间隔：避免企微投递队列重排导致乱序
+            results = await state["notifier"].send_all(part)
+            ok_any = ok_any or any(ok for _, ok, _ in results)
+            for ch, ok, detail in results:
+                db.add_history(
+                    f"*(汇总 {part.get('label', str(i))})*", f"{len(rows)} 个版本",
+                    ch, "sent" if ok else "fail", "" if ok else detail,
+                )
+            sent_pages += 1
     if ok_any:
         db.mark_notified([r["id"] for r in rows], NOTIFIED_SENT)
     db.set_meta("last_digest", now_iso())
     db.set_meta("last_digest_count", str(len(rows)))
+    mode_txt = "文件+总览" if as_file else "文本分页"
     if ok_any:
-        return {"ok": True, "msg": f"汇总完成：{len(rows)} 个新版本，已分 {len(parts)} 条消息推送"}
+        return {"ok": True, "msg": f"汇总完成：{len(rows)} 个新版本，{mode_txt}共 {sent_pages} 条消息已推送"}
     return {"ok": False, "msg": "汇总完成，但所有渠道发送失败（详情见历史页）"}

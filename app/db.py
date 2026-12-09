@@ -69,6 +69,8 @@ DEFAULT_SETTINGS = {
     "baseline_notify": "0",
     # 英文更新日志自动翻译为中文（MyMemory 免密钥，带缓存）
     "translate_enabled": "1",
+    # 汇总推送形式：file=明细写入 .md 文件发送 + 总览文本；text=全部文本分页发送
+    "digest_as_file": "1",
     # 翻译渠道：mymemory（免密钥）| baidu（百度翻译 API，填 appid+secret）
     "translate_provider": "mymemory",
     "baidu_appid": "",

@@ -7,7 +7,7 @@ import time
 
 import httpx
 
-from .tzutil import fmt_time
+from .tzutil import fmt_time, now_iso as _now_iso
 
 CHANNEL_LABELS = {
     "wecom": "企业微信应用",
@@ -163,12 +163,88 @@ def build_test_message(channel: str) -> dict:
 
 # ---------- 通道实现 ----------
 
+def build_digest_file(rows, settings, batch_label="") -> dict:
+    """把全部明细写成一份完整 Markdown 文档（供文件消息发送）。
+
+    返回 {"filename": str, "content": str, "overview_lines": [...]}
+    """
+    total = len(rows)
+    stamp = fmt_time(None) if False else ""
+    lines = [
+        f"# 📊 GitHub 更新汇总 · {total} 个新版本",
+        "",
+        f"> 生成时间：{fmt_time(_now_iso())}　　{batch_label}",
+        "",
+        "## 总览",
+        "",
+        "| # | 仓库 | 版本变更 | 发布时间 |",
+        "|---|---|---|---|",
+    ]
+    for i, r in enumerate(rows, 1):
+        full = r["full_name"]
+        tag = r["tag_name"]
+        prev = (r.get("prev_tag") or "").strip()
+        ver = f"{prev} → {tag}" if prev and prev != tag else tag
+        lines.append(f"| {i} | [{full}]({r.get('html_url') or f'https://github.com/{full}'}) | `{ver}` | {fmt_time(r.get('published_at'))} |")
+    lines += ["", "## 更新明细", ""]
+    for i, r in enumerate(rows, 1):
+        full = r["full_name"]
+        tag = r["tag_name"]
+        prev = (r.get("prev_tag") or "").strip()
+        ver = f"{prev} → {tag}" if prev and prev != tag else tag
+        url = r.get("html_url") or f"https://github.com/{full}/releases/tag/{tag}"
+        body = md_to_text(r.get("body") or "") or "（无更新日志）"
+        lines += [
+            f"### {i}. {full} — `{ver}`",
+            "",
+            f"- **发布时间**：{fmt_time(r.get('published_at'))}",
+            f"- **Release**：{url}",
+            "",
+            body,
+            "",
+            "---",
+            "",
+        ]
+    fname = f"github-updates-{_now_iso()[:10]}.md"
+    return {"filename": fname, "content": "\n".join(lines), "count": total}
+
+
+def build_digest_overview(rows, settings) -> dict:
+    """总览文本消息（文件模式下随文件一起发送）。"""
+    total = len(rows)
+    lines_md, lines_tx = [], []
+    for i, r in enumerate(rows, 1):
+        full = r["full_name"]
+        tag = r["tag_name"]
+        prev = (r.get("prev_tag") or "").strip()
+        ver = f"{prev} → {tag}" if prev and prev != tag else tag
+        t = fmt_time(r.get("published_at"))
+        lines_md.append(f"{i}. **{full}**  `{ver}`  ·  🕐 {t}")
+        lines_tx.append(f"{i}. {full}  {ver}  ·  {t}")
+    pages = _paginate(lines_md, 3000)
+    parts = []
+    np = len(pages)
+    for pi, idxs in enumerate(pages, 1):
+        pos = f" {pi}/{np}" if np > 1 else ""
+        head = f"📊 GitHub 更新汇总 · 总览{pos}（共 {total} 个新版本）"
+        md = f"### {head}\n\n" + "\n".join(lines_md[i] for i in idxs)
+        tx = head + "\n\n" + "\n".join(lines_tx[i] for i in idxs)
+        parts.append({
+            "title": f"📊 GitHub 更新汇总 · 总览{pos}",
+            "label": f"总览{pos}",
+            "markdown": md, "text": tx, "html": f"<b>{head}</b>\n\n" + "\n".join(lines_tx[i] for i in idxs),
+            "kind": "digest",
+        })
+    return {"parts": parts, "count": total}
+
+
 class WeComApp:
     """企业微信自建应用。
 
     消息样式：
     - text（默认）：纯文本，企业微信 App 与个人微信「微工作台」均可查看
     - markdown：卡片美观，但个人微信会提示「暂不支持此消息类型」
+    - file：汇总模式下把明细写成 .md 文件发送（文件消息，个人微信可打开）
     """
 
     BASE = "https://qyapi.weixin.qq.com/cgi-bin"
@@ -178,7 +254,7 @@ class WeComApp:
         self.agent_id = agent_id
         self.secret = secret
         self.touser = touser
-        self.msg_style = msg_style if msg_style in ("text", "markdown") else "text"
+        self.msg_style = msg_style if msg_style in ("text", "markdown", "file") else "text"
         self._token = None
         self._expire = 0.0
 
@@ -191,6 +267,36 @@ class WeComApp:
         self._token = d["access_token"]
         self._expire = time.time() + int(d.get("expires_in", 7200)) - 120
         return self._token
+
+    async def _upload_file(self, token, filename, content) -> str:
+        """上传临时素材（文件），返回 media_id（有效期 3 天）。"""
+        async with httpx.AsyncClient(timeout=60) as c:
+            r = await c.post(
+                f"{self.BASE}/media/upload?access_token={token}&type=file",
+                files={"media": (filename, content.encode("utf-8"), "text/markdown")},
+            )
+            d = r.json()
+        if d.get("errcode") != 0 or not d.get("media_id"):
+            raise RuntimeError(f"企业微信文件上传失败: {d}")
+        return d["media_id"]
+
+    async def send_file(self, msg):
+        """发送文件消息（msg["filename"] / msg["content"]）。"""
+        token = self._token if (self._token and time.time() < self._expire) else await self._fetch_token()
+        media_id = await self._upload_file(token, msg["filename"], msg["content"])
+        payload = {
+            "touser": self.touser,
+            "agentid": int(self.agent_id),
+            "msgtype": "file",
+            "file": {"media_id": media_id},
+            "enable_duplicate_check": 1,
+            "duplicate_check_interval": 60,
+        }
+        async with httpx.AsyncClient(timeout=15) as c:
+            r = await c.post(f"{self.BASE}/message/send?access_token={token}", json=payload)
+            d = r.json()
+        if d.get("errcode") != 0:
+            raise RuntimeError(f"企业微信文件消息发送失败: {d}")
 
     async def send(self, msg):
         token = self._token if (self._token and time.time() < self._expire) else await self._fetch_token()

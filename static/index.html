@@ -141,6 +141,7 @@ form label { display:flex; align-items:center; gap:8px; margin-bottom:10px; flex
         <label><span class="label">包含 Pre-release</span><input id="s_pre" type="checkbox"></label>
         <label><span class="label">首日推送各仓库当前最新版</span><input id="s_baseline" type="checkbox"></label>
         <label><span class="label">英文日志自动翻译为中文</span><input id="s_trans" type="checkbox"></label>
+        <label><span class="label">汇总明细打包为 .md 文件发送</span><input id="s_dfile" type="checkbox"> <span class="muted">关闭则改为文本分页</span></label>
         <label><span class="label">日志截断(行)</span><input id="s_lines" type="number" min="0" max="100" style="width:90px"> <span class="muted">0 = 不截断</span></label>
         <div><button type="submit">保存推送设置</button></div>
         <p class="muted" style="margin-top:10px">⭐标记为「重点」的仓库在汇总模式下也会实时推送；此处全部保存后即时生效，无需重启。</p>
@@ -370,6 +371,7 @@ async function loadStatus() {
   document.getElementById('s_pre').checked = s.include_prerelease === '1';
   document.getElementById('s_baseline').checked = s.baseline_notify === '1';
   document.getElementById('s_trans').checked = s.translate_enabled === '1';
+  document.getElementById('s_dfile').checked = s.digest_as_file === '1';
   document.getElementById('f_translate_provider').value = SETTINGS.translate_provider || 'mymemory';
   document.getElementById('f_baidu_appid').value = SETTINGS.baidu_appid || '';
   const bs = document.getElementById('f_baidu_secret');
@@ -461,6 +463,7 @@ async function saveMain(e) {
     include_prerelease: document.getElementById('s_pre').checked,
     baseline_notify: document.getElementById('s_baseline').checked,
     translate_enabled: document.getElementById('s_trans').checked,
+    digest_as_file: document.getElementById('s_dfile').checked,
     changelog_max_lines: +document.getElementById('s_lines').value }) });
   toast('已保存，全部即时生效'); loadStatus();
 }
