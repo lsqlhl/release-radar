@@ -1,3 +1,12 @@
+<p align="center">
+  <b>简体中文</b> ·
+  <a href="README_EN.md">English</a> ·
+  <a href="README_JA.md">日本語</a> ·
+  <a href="README_KO.md">한국어</a> ·
+  <a href="README_ES.md">Español</a> ·
+  <a href="README_RU.md">Русский</a>
+</p>
+
 # 🛰 release-radar
 
 **GitHub 星标仓库 Release 监控 + 微信 / Telegram 推送**。自动跟踪你 Star 过的所有仓库，一旦发布新版本，立刻把「仓库名 + 版本号 + 发布时间 + 更新日志摘要 + Release 链接」推送到你的微信或 Telegram。
