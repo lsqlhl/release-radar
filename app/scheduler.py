@@ -41,7 +41,15 @@ def parse_digest_times(s: str):
 def build_scheduler(state) -> AsyncIOScheduler:
     tz = local_tz()
     s = db.get_settings()
-    sched = AsyncIOScheduler(timezone=tz)
+    sched = AsyncIOScheduler(
+        timezone=tz,
+        # 错过触发（执行器被占）时，在宽限期内仍补跑而不是丢弃
+        job_defaults={
+            "misfire_grace_time": 3600,   # 允许 1 小时内补跑
+            "coalesce": True,             # 多次错过只补跑一次
+            "max_instances": 1,
+        },
+    )
     sched.add_job(
         sync_starred_job,
         IntervalTrigger(minutes=max(5, int(s["star_sync_interval_min"]))),
@@ -59,7 +67,15 @@ def build_scheduler(state) -> AsyncIOScheduler:
         coalesce=True,
     )
     h, m = parse_digest_times(s["digest_times"])
-    sched.add_job(digest_job, CronTrigger(hour=h, minute=m, timezone=tz), args=[state], id="digest", max_instances=1, coalesce=True)
+    sched.add_job(
+        digest_job,
+        CronTrigger(hour=h, minute=m, timezone=tz),
+        args=[state],
+        id="digest",
+        misfire_grace_time=3600,   # 定时汇总绝不允许因执行器瞬忙而被丢弃
+        max_instances=1,
+        coalesce=True,
+    )
     return sched
 
 
