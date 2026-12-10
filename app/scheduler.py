@@ -16,6 +16,7 @@ NOTIFIED_PENDING = 0
 NOTIFIED_SENT = 1
 NOTIFIED_FAILED = 2
 NOTIFIED_BASELINE = 3
+NOTIFIED_STALE = 4   # 被同仓库更新的版本覆盖，不再推送
 
 
 def parse_digest_times(s: str):
@@ -224,6 +225,18 @@ async def digest_job(state):
 
 async def run_digest(state):
     s = db.get_settings()
+    # 同仓库积压的旧版本先标记为「已被覆盖」（digest_pending 只取每仓最新一条）
+    for rid in {r["repo_id"] for r in db.digest_pending()}:
+        latest_id = db.q1(
+            "SELECT id FROM releases WHERE repo_id=? AND notified=0 ORDER BY id DESC LIMIT 1",
+            (rid,),
+        )["id"]
+        stale = db.q(
+            "SELECT id FROM releases WHERE repo_id=? AND notified=0 AND id<>?",
+            (rid, latest_id),
+        )
+        if stale:
+            db.mark_notified([x["id"] for x in stale], NOTIFIED_STALE)
     rows = db.digest_pending()
     if not rows:
         db.set_meta("last_digest", now_iso())

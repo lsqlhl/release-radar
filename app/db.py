@@ -351,9 +351,14 @@ def pending_releases(repo_id):
 
 
 def digest_pending():
+    """待推送队列：每个仓库只保留最新一条（历史积压的旧版本自动作废）。"""
     sql = """SELECT r.id, r.repo_id, r.tag_name, r.published_at, r.html_url, r.body, p.full_name
              FROM releases r JOIN repos p ON p.id = r.repo_id
              WHERE r.notified=0 AND p.notify_enabled=1 AND p.hidden=0
+               AND r.id = (
+                 SELECT MAX(r2.id) FROM releases r2
+                 WHERE r2.repo_id = r.repo_id AND r2.notified=0
+               )
              ORDER BY p.full_name, r.published_at ASC LIMIT 200"""
     return [dict(r) for r in q(sql)]
 
